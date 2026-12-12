@@ -29,34 +29,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Validate Gradle project
-        # Uses the Gradle version configured by the project/wrapper when present.
-        # If the wrapper is missing, this pinned Gradle version is used as a fallback.
-        uses: gradle/gradle-build-action@v3
-        with:
-          gradle-version: "8.7"
-          arguments: help
+        run: gradle help
 
       - name: Assemble debug APK
-        uses: gradle/gradle-build-action@v3
-        with:
-          gradle-version: "8.7"
-          arguments: :app:assembleDebug
+        run: gradle :app:assembleDebug
 
       - name: Run unit tests (if present)
         if: ${{ hashFiles('**/src/test/**') != '' }}
-        uses: gradle/gradle-build-action@v3
-        with:
-          gradle-version: "8.7"
-          arguments: testDebugUnitTest
+        run: gradle testDebugUnitTest
 
       - name: Upload debug APK artifact
         if: ${{ success() }}
