@@ -1,11 +1,43 @@
-﻿.gradle/
-.idea/
-build/
+﻿# Gradle
+.gradle/
 **/build/
-local.properties
-.kotlin/
+build/
+!gradle/wrapper/gradle-wrapper.properties
+
+# IDE
+.idea/
 *.iml
-*.apk
-*.aab
+*.ipr
+*.iws
+.DS_Store
+
+# Local machine / Android SDK
+local.properties
+/local.properties
+
+# Kotlin
+.kotlin/
+
+# Logs / temp
+*.log
+*.tmp
+*.temp
+
+# Signing / secrets
 *.jks
 *.keystore
+*.pem
+key.properties
+keystore.properties
+google-services.json
+.env
+.env.*
+
+# Generated app artifacts
+*.apk
+*.aab
+
+# Captures / caches
+captures/
+.externalNativeBuild/
+.cxx/
