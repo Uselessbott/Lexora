@@ -1,0 +1,8 @@
+<resources>
+    <!-- Base theme used before Compose takes over. Colors are handled in Compose. -->
+    <style name="Theme.Lexora" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

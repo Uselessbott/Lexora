@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">LEXORA</string>
+    <string name="widget_discovery_name">Lexora Discovery</string>
+    <string name="widget_revision_name">Lexora Revision</string>
+    <string name="widget_discovery_description">A new word, on your schedule.</string>
+    <string name="widget_revision_description">Revisit what you have learned.</string>
+</resources>
