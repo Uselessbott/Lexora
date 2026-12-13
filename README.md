@@ -149,6 +149,37 @@ Example (if wrapper/scripts are present locally):
 ./gradlew :app:assembleDebug
 ```
 
+## Permanent signing / installing updates
+
+Android refuses to install an APK over an existing app if the two APKs are signed with different
+keys. A normal GitHub Actions debug build uses a fresh throwaway debug key on every runner, so each
+downloaded CI APK can conflict with the previous one.
+
+LEXORA now uses one permanent signing key for both `debug` and `release` builds whenever the key is
+available:
+
+- Locally: `keystore.properties` in the project root (gitignored) plus `lexora-signing.jks`
+  (also gitignored).
+- In CI: the `LEXORA_KEYSTORE_BASE64`, `LEXORA_KEYSTORE_PASSWORD`, and `LEXORA_KEY_ALIAS` repository
+  secrets. CI fails instead of silently producing an ephemeral debug signature when they are absent.
+
+`keystore.properties` format:
+
+```properties
+storeFile=lexora-signing.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=lexora
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+The keystore is intentionally not committed. Back it up in a safe place: if it is lost, existing
+installs can no longer be updated without uninstalling them first.
+
+**One-time uninstall is still required** for an app that was previously installed with a different
+key. Back up any collections you care about from the Library/Settings first, uninstall the old
+LEXORA app once, then install the permanently signed APK. After that, later debug/release builds
+signed with this key can update the app normally.
+
 ## GitHub Actions
 
 A CI workflow is included at:
@@ -164,10 +195,11 @@ The workflow:
 - sets up JDK 17
 - sets up Android SDK
 - sets up/caches Gradle
+- decodes the permanent signing keystore from repository secrets
 - validates the Gradle project
-- assembles `:app:assembleDebug`
+- assembles a permanently signed `:app:assembleDebug`
 - runs unit tests if test sources exist
-- uploads the debug APK as a workflow artifact on success
+- uploads the signed debug APK as a workflow artifact on success
 
 **Important:** CI may fail until the environment/wrapper/build issues are fully resolved. Do not treat CI as green until a workflow run actually completes successfully.
 

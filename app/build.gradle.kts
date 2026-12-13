@@ -1,7 +1,40 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
+}
+
+// Permanent signing setup.
+//
+// The keystore and passwords are deliberately NOT committed. Local builds read
+// `keystore.properties` (gitignored); CI supplies the same values as GitHub Actions
+// secrets. Without this, every CI runner would use a fresh debug key, so each downloaded
+// APK would conflict with the previously installed one.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(propertyName: String, envName: String): String? =
+    keystoreProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envName)?.takeIf { it.isNotBlank() }
+
+val signingStoreFile = signingValue("storeFile", "LEXORA_KEYSTORE_PATH")
+val signingStorePassword = signingValue("storePassword", "LEXORA_KEYSTORE_PASSWORD")
+val signingKeyAlias = signingValue("keyAlias", "LEXORA_KEY_ALIAS") ?: "lexora"
+val signingKeyPassword = signingValue("keyPassword", "LEXORA_KEY_PASSWORD") ?: signingStorePassword
+val permanentSigningReady = signingStoreFile?.let { rootProject.file(it).exists() } == true &&
+    signingStorePassword != null
+
+if (System.getenv("LEXORA_REQUIRE_PERMANENT_SIGNING") == "true" && !permanentSigningReady) {
+    throw GradleException(
+        "Permanent signing is required, but no keystore/password was found. " +
+            "Add keystore.properties locally or configure the LEXORA_KEYSTORE_* secrets in CI."
+    )
 }
 
 android {
@@ -12,8 +45,8 @@ android {
         applicationId = "com.lexora.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -21,8 +54,30 @@ android {
         }
     }
 
+    signingConfigs {
+        if (permanentSigningReady) {
+            create("permanent") {
+                storeFile = rootProject.file(signingStoreFile!!)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+        }
+    }
     buildTypes {
+        debug {
+            // Use the same permanent key for local and CI debug APKs so they can be
+            // installed over each other without a signature conflict.
+            if (permanentSigningReady) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
+        }
         release {
+            // Release builds use the same key as debug builds, so a debug APK can be
+            // upgraded to a release APK later without uninstalling (data is preserved).
+            if (permanentSigningReady) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

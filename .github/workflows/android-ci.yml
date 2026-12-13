@@ -39,10 +39,26 @@ jobs:
         run: |
           yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
+      - name: Prepare permanent signing key
+        env:
+          LEXORA_KEYSTORE_BASE64: ${{ secrets.LEXORA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$LEXORA_KEYSTORE_BASE64" ]; then
+            echo "::error::LEXORA_KEYSTORE_BASE64 is not configured. CI would produce an APK with a throwaway signature."
+            exit 1
+          fi
+          printf '%s' "$LEXORA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/lexora-signing.jks"
+          test -s "$RUNNER_TEMP/lexora-signing.jks"
+
       - name: Validate Gradle project
         run: gradle help
 
       - name: Assemble debug APK
+        env:
+          LEXORA_KEYSTORE_PATH: ${{ runner.temp }}/lexora-signing.jks
+          LEXORA_KEYSTORE_PASSWORD: ${{ secrets.LEXORA_KEYSTORE_PASSWORD }}
+          LEXORA_KEY_ALIAS: ${{ secrets.LEXORA_KEY_ALIAS }}
+          LEXORA_REQUIRE_PERMANENT_SIGNING: "true"
         run: gradle :app:assembleDebug
 
       - name: Run unit tests (if present)
