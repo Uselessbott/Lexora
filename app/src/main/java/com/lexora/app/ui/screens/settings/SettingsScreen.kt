@@ -29,6 +29,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lexora.app.LexoraApplication
+import com.lexora.app.data.local.datastore.WidgetSchedulePrefs
 import com.lexora.app.domain.model.ThemeMode
 import com.lexora.app.domain.model.UpdateFrequency
+import com.lexora.app.domain.scheduling.WidgetSchedule
 import com.lexora.app.ui.components.LexoraCard
 import com.lexora.app.ui.components.LexoraDivider
 import com.lexora.app.ui.components.MetaLine
@@ -56,6 +59,8 @@ import androidx.glance.appwidget.updateAll
 import com.lexora.app.widget.DiscoveryWidget
 import com.lexora.app.widget.RevisionWidget
 import com.lexora.app.widget.WidgetScheduler
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,6 +74,64 @@ fun SettingsScreen(app: LexoraApplication) {
     val prefs by prefsRepo.flow.collectAsStateWithLifecycle(
         initialValue = com.lexora.app.data.local.datastore.LexoraPrefs()
     )
+
+    // Drives the live countdown text in Settings. Widgets themselves update on schedule
+    // changes, refreshes, app start and boot.
+    var countdownTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(
+        prefs.discovery.nextRefreshAt,
+        prefs.revision.nextRefreshAt,
+        prefs.discovery.enabled,
+        prefs.revision.enabled
+    ) {
+        while (true) {
+            countdownTick = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+
+    /**
+     * Read the latest persisted value, apply one change, persist it, and reschedule only
+     * that widget. Reading first avoids a stale in-memory copy overwriting another field
+     * while DataStore is still emitting.
+     */
+    fun updateDiscoverySchedule(transform: (WidgetSchedulePrefs) -> WidgetSchedulePrefs) {
+        scope.launch {
+            val updated = transform(prefsRepo.flow.first().discovery)
+            prefsRepo.setDiscoverySchedule(
+                enabled = updated.enabled,
+                frequency = updated.frequency,
+                customHours = updated.customHours,
+                startHour = updated.startHour,
+                startMinute = updated.startMinute
+            )
+            if (updated.enabled) {
+                WidgetScheduler.scheduleDiscovery(context, prefsRepo, updated)
+            } else {
+                WidgetScheduler.cancelDiscovery(context, prefsRepo)
+            }
+            DiscoveryWidget().updateAll(context)
+        }
+    }
+
+    fun updateRevisionSchedule(transform: (WidgetSchedulePrefs) -> WidgetSchedulePrefs) {
+        scope.launch {
+            val updated = transform(prefsRepo.flow.first().revision)
+            prefsRepo.setRevisionSchedule(
+                enabled = updated.enabled,
+                frequency = updated.frequency,
+                customHours = updated.customHours,
+                startHour = updated.startHour,
+                startMinute = updated.startMinute
+            )
+            if (updated.enabled) {
+                WidgetScheduler.scheduleRevision(context, prefsRepo, updated)
+            } else {
+                WidgetScheduler.cancelRevision(context, prefsRepo)
+            }
+            RevisionWidget().updateAll(context)
+        }
+    }
 
     var showTimePickerFor by remember { mutableStateOf<String?>(null) } // "discovery" or "revision"
     var customHoursDiscovery by remember(prefs.discovery.customHours) { mutableStateOf(prefs.discovery.customHours.toString()) }
@@ -132,11 +195,7 @@ fun SettingsScreen(app: LexoraApplication) {
                     subtitle = "Refresh the discovery word on a schedule.",
                     checked = prefs.discovery.enabled,
                     onCheckedChange = { enabled ->
-                        scope.launch {
-                            prefsRepo.setDiscoverySchedule(enabled, prefs.discovery.frequency, prefs.discovery.customHours, prefs.discovery.startHour, prefs.discovery.startMinute)
-                            val newPrefs = prefs.discovery.copy(enabled = enabled)
-                            if (enabled) WidgetScheduler.scheduleDiscovery(context, newPrefs) else WidgetScheduler.cancelDiscovery(context)
-                        }
+                        updateDiscoverySchedule { it.copy(enabled = enabled) }
                     }
                 )
                 Spacer(Modifier.height(14.dp))
@@ -147,11 +206,16 @@ fun SettingsScreen(app: LexoraApplication) {
                 FrequencyPicker(
                     selected = prefs.discovery.frequency,
                     onSelect = { freq ->
-                        scope.launch {
-                            prefsRepo.setDiscoverySchedule(prefs.discovery.enabled, freq, prefs.discovery.customHours, prefs.discovery.startHour, prefs.discovery.startMinute)
-                            WidgetScheduler.scheduleDiscovery(context, prefs.discovery.copy(frequency = freq))
-                        }
+                        updateDiscoverySchedule { it.copy(frequency = freq) }
                     }
+                )
+                Spacer(Modifier.height(8.dp))
+                MetaLine(
+                    WidgetSchedule.formatNextRefreshLabel(
+                        enabled = prefs.discovery.enabled,
+                        nextRefreshAt = prefs.discovery.nextRefreshAt,
+                        nowMillis = countdownTick
+                    )
                 )
                 if (prefs.discovery.frequency == UpdateFrequency.CUSTOM) {
                     Spacer(Modifier.height(10.dp))
@@ -161,10 +225,7 @@ fun SettingsScreen(app: LexoraApplication) {
                             customHoursDiscovery = v.filter { it.isDigit() }.take(3)
                             val hours = customHoursDiscovery.toIntOrNull()?.coerceIn(1, 168)
                             if (hours != null) {
-                                scope.launch {
-                                    prefsRepo.setDiscoverySchedule(prefs.discovery.enabled, prefs.discovery.frequency, hours, prefs.discovery.startHour, prefs.discovery.startMinute)
-                                    WidgetScheduler.scheduleDiscovery(context, prefs.discovery.copy(customHours = hours))
-                                }
+                                updateDiscoverySchedule { it.copy(customHours = hours) }
                             }
                         },
                         label = { Text("Custom interval (hours, 1-168)") },
@@ -209,11 +270,7 @@ fun SettingsScreen(app: LexoraApplication) {
                     subtitle = "Rotate the revision word on a schedule.",
                     checked = prefs.revision.enabled,
                     onCheckedChange = { enabled ->
-                        scope.launch {
-                            prefsRepo.setRevisionSchedule(enabled, prefs.revision.frequency, prefs.revision.customHours, prefs.revision.startHour, prefs.revision.startMinute)
-                            val newPrefs = prefs.revision.copy(enabled = enabled)
-                            if (enabled) WidgetScheduler.scheduleRevision(context, newPrefs) else WidgetScheduler.cancelRevision(context)
-                        }
+                        updateRevisionSchedule { it.copy(enabled = enabled) }
                     }
                 )
                 Spacer(Modifier.height(14.dp))
@@ -224,11 +281,16 @@ fun SettingsScreen(app: LexoraApplication) {
                 FrequencyPicker(
                     selected = prefs.revision.frequency,
                     onSelect = { freq ->
-                        scope.launch {
-                            prefsRepo.setRevisionSchedule(prefs.revision.enabled, freq, prefs.revision.customHours, prefs.revision.startHour, prefs.revision.startMinute)
-                            WidgetScheduler.scheduleRevision(context, prefs.revision.copy(frequency = freq))
-                        }
+                        updateRevisionSchedule { it.copy(frequency = freq) }
                     }
+                )
+                Spacer(Modifier.height(8.dp))
+                MetaLine(
+                    WidgetSchedule.formatNextRefreshLabel(
+                        enabled = prefs.revision.enabled,
+                        nextRefreshAt = prefs.revision.nextRefreshAt,
+                        nowMillis = countdownTick
+                    )
                 )
                 if (prefs.revision.frequency == UpdateFrequency.CUSTOM) {
                     Spacer(Modifier.height(10.dp))
@@ -238,10 +300,7 @@ fun SettingsScreen(app: LexoraApplication) {
                             customHoursRevision = v.filter { it.isDigit() }.take(3)
                             val hours = customHoursRevision.toIntOrNull()?.coerceIn(1, 168)
                             if (hours != null) {
-                                scope.launch {
-                                    prefsRepo.setRevisionSchedule(prefs.revision.enabled, prefs.revision.frequency, hours, prefs.revision.startHour, prefs.revision.startMinute)
-                                    WidgetScheduler.scheduleRevision(context, prefs.revision.copy(customHours = hours))
-                                }
+                                updateRevisionSchedule { it.copy(customHours = hours) }
                             }
                         },
                         label = { Text("Custom interval (hours, 1-168)") },
@@ -363,16 +422,12 @@ fun SettingsScreen(app: LexoraApplication) {
             initialMinute = currentMinute,
             onDismiss = { showTimePickerFor = null },
             onConfirm = { h, m ->
-                scope.launch {
-                    if (isDiscovery) {
-                        prefsRepo.setDiscoverySchedule(prefs.discovery.enabled, prefs.discovery.frequency, prefs.discovery.customHours, h, m)
-                        WidgetScheduler.scheduleDiscovery(context, prefs.discovery.copy(startHour = h, startMinute = m))
-                    } else {
-                        prefsRepo.setRevisionSchedule(prefs.revision.enabled, prefs.revision.frequency, prefs.revision.customHours, h, m)
-                        WidgetScheduler.scheduleRevision(context, prefs.revision.copy(startHour = h, startMinute = m))
-                    }
-                    showTimePickerFor = null
+                if (isDiscovery) {
+                    updateDiscoverySchedule { it.copy(startHour = h, startMinute = m) }
+                } else {
+                    updateRevisionSchedule { it.copy(startHour = h, startMinute = m) }
                 }
+                showTimePickerFor = null
             }
         )
     }

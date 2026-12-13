@@ -44,8 +44,7 @@ class DiscoveryWidget : GlanceAppWidget() {
         val repo = app.repository
         val entry = repo.getDiscoveryEntry()
         val collectionName = entry?.let { repo.getCollectionName(it.collectionId) } ?: ""
-        val prefs = app.preferences.flow.first()
-        val frequencyLabel = formatFrequency(prefs.discovery)
+        val schedulePrefs = app.preferences.flow.first().discovery
 
         provideContent {
             GlanceTheme {
@@ -54,7 +53,7 @@ class DiscoveryWidget : GlanceAppWidget() {
                     transcription = entry?.transcription,
                     meaning = entry?.meaning,
                     collectionName = collectionName,
-                    frequencyLabel = frequencyLabel,
+                    nextRefreshLabel = formatNextRefresh(schedulePrefs),
                     hasEntry = entry != null
                 )
             }
@@ -68,7 +67,7 @@ private fun DiscoveryContent(
     transcription: String?,
     meaning: String?,
     collectionName: String,
-    frequencyLabel: String,
+    nextRefreshLabel: String,
     hasEntry: Boolean
 ) {
     val bg = ColorProvider(WidgetColors.DarkBg)
@@ -92,7 +91,7 @@ private fun DiscoveryContent(
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
             Text(
-                text = frequencyLabel,
+                text = nextRefreshLabel,
                 style = TextStyle(color = secondary, fontSize = 10.sp)
             )
         }

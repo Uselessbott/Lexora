@@ -1,10 +1,13 @@
 package com.lexora.app
 
 import android.app.Application
+import androidx.glance.appwidget.updateAll
 import com.lexora.app.data.local.datastore.LexoraPreferences
 import com.lexora.app.data.local.db.LexoraDatabase
 import com.lexora.app.data.repository.LexoraRepository
 import com.lexora.app.notifications.NotificationHelper
+import com.lexora.app.widget.DiscoveryWidget
+import com.lexora.app.widget.RevisionWidget
 import com.lexora.app.widget.WidgetScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,10 +34,16 @@ class LexoraApplication : Application() {
 
         NotificationHelper.ensureChannel(this)
 
-        // Ensure widget schedules are registered (idempotent via WorkManager unique work).
+        // Ensure widget schedules exist without resetting an already-running countdown.
+        // Disabled widgets are cancelled here, not silently kept alive.
         appScope.launch {
             val prefs = preferences.flow.first()
-            WidgetScheduler.rescheduleAll(this@LexoraApplication, prefs.discovery, prefs.revision)
+            WidgetScheduler.rescheduleAll(this@LexoraApplication, preferences, prefs.discovery, prefs.revision)
+
+            // Re-render so the countdown reflects the persisted next-refresh timestamp
+            // immediately after an app restart.
+            runCatching { DiscoveryWidget().updateAll(this@LexoraApplication) }
+            runCatching { RevisionWidget().updateAll(this@LexoraApplication) }
         }
     }
 }

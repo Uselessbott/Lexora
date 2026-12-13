@@ -2,7 +2,7 @@ package com.lexora.app.widget
 
 import androidx.compose.ui.graphics.Color
 import com.lexora.app.data.local.datastore.WidgetSchedulePrefs
-import com.lexora.app.domain.model.UpdateFrequency
+import com.lexora.app.domain.scheduling.WidgetSchedule
 
 /** Shared color constants for Glance widgets (Glance has limited theme support). */
 object WidgetColors {
@@ -13,14 +13,13 @@ object WidgetColors {
     val Accent = Color(0xFFB8A9D4) // muted lavender
 }
 
-fun formatFrequency(prefs: WidgetSchedulePrefs): String {
-    if (!prefs.enabled) return "Paused"
-    return when (prefs.frequency) {
-        UpdateFrequency.CUSTOM -> "Every ${prefs.customHours}h"
-        UpdateFrequency.EVERY_1_HOUR -> "Every 1h"
-        UpdateFrequency.EVERY_3_HOURS -> "Every 3h"
-        UpdateFrequency.EVERY_6_HOURS -> "Every 6h"
-        UpdateFrequency.EVERY_12_HOURS -> "Every 12h"
-        UpdateFrequency.EVERY_24_HOURS -> "Every 24h"
-    }
-}
+/**
+ * Countdown shown on the widget. It is computed from the persisted next-refresh timestamp,
+ * so redrawing the widget does not reset it to a full interval.
+ */
+fun formatNextRefresh(prefs: WidgetSchedulePrefs, nowMillis: Long = System.currentTimeMillis()): String =
+    WidgetSchedule.formatNextRefreshLabel(
+        enabled = prefs.enabled,
+        nextRefreshAt = prefs.nextRefreshAt,
+        nowMillis = nowMillis
+    )

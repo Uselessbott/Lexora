@@ -21,7 +21,16 @@ data class WidgetSchedulePrefs(
     val startHour: Int = 8,
     val startMinute: Int = 0,
     val selectedEntryId: String? = null,
-    val lastUpdatedAt: Long = 0L
+    /**
+     * When the widget selection last changed. This is *not* the next scheduled refresh.
+     * Kept for diagnostics only.
+     */
+    val lastUpdatedAt: Long = 0L,
+    /**
+     * Epoch millis of the intended next scheduled refresh. Persisted so the countdown can
+     * survive redraws/restarts instead of being recomputed as "now + 24 hours" each time.
+     */
+    val nextRefreshAt: Long = 0L
 )
 
 data class LexoraPrefs(
@@ -47,6 +56,7 @@ class LexoraPreferences(private val context: Context) {
         val DISCOVERY_START_MINUTE = intPreferencesKey("discovery_start_minute")
         val DISCOVERY_SELECTED_ID = stringPreferencesKey("discovery_selected_id")
         val DISCOVERY_LAST_UPDATED = longPreferencesKey("discovery_last_updated")
+        val DISCOVERY_NEXT_REFRESH = longPreferencesKey("discovery_next_refresh")
 
         val REVISION_ENABLED = booleanPreferencesKey("revision_enabled")
         val REVISION_FREQUENCY = stringPreferencesKey("revision_frequency")
@@ -55,6 +65,7 @@ class LexoraPreferences(private val context: Context) {
         val REVISION_START_MINUTE = intPreferencesKey("revision_start_minute")
         val REVISION_SELECTED_ID = stringPreferencesKey("revision_selected_id")
         val REVISION_LAST_UPDATED = longPreferencesKey("revision_last_updated")
+        val REVISION_NEXT_REFRESH = longPreferencesKey("revision_next_refresh")
         val REVISION_REVEALED = booleanPreferencesKey("revision_revealed")
 
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
@@ -74,7 +85,8 @@ class LexoraPreferences(private val context: Context) {
                 startHour = p[Keys.DISCOVERY_START_HOUR] ?: 8,
                 startMinute = p[Keys.DISCOVERY_START_MINUTE] ?: 0,
                 selectedEntryId = p[Keys.DISCOVERY_SELECTED_ID],
-                lastUpdatedAt = p[Keys.DISCOVERY_LAST_UPDATED] ?: 0L
+                lastUpdatedAt = p[Keys.DISCOVERY_LAST_UPDATED] ?: 0L,
+                nextRefreshAt = p[Keys.DISCOVERY_NEXT_REFRESH] ?: 0L
             ),
             revision = WidgetSchedulePrefs(
                 enabled = p[Keys.REVISION_ENABLED] ?: true,
@@ -83,7 +95,8 @@ class LexoraPreferences(private val context: Context) {
                 startHour = p[Keys.REVISION_START_HOUR] ?: 8,
                 startMinute = p[Keys.REVISION_START_MINUTE] ?: 0,
                 selectedEntryId = p[Keys.REVISION_SELECTED_ID],
-                lastUpdatedAt = p[Keys.REVISION_LAST_UPDATED] ?: 0L
+                lastUpdatedAt = p[Keys.REVISION_LAST_UPDATED] ?: 0L,
+                nextRefreshAt = p[Keys.REVISION_NEXT_REFRESH] ?: 0L
             ),
             notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
             discoveryNotifications = p[Keys.DISCOVERY_NOTIFICATIONS] ?: true,
@@ -129,6 +142,14 @@ class LexoraPreferences(private val context: Context) {
             it[Keys.REVISION_START_HOUR] = startHour.coerceIn(0, 23)
             it[Keys.REVISION_START_MINUTE] = startMinute.coerceIn(0, 59)
         }
+    }
+
+    suspend fun setDiscoveryNextRefreshAt(timestamp: Long) {
+        context.dataStore.edit { it[Keys.DISCOVERY_NEXT_REFRESH] = timestamp.coerceAtLeast(0L) }
+    }
+
+    suspend fun setRevisionNextRefreshAt(timestamp: Long) {
+        context.dataStore.edit { it[Keys.REVISION_NEXT_REFRESH] = timestamp.coerceAtLeast(0L) }
     }
 
     suspend fun setDiscoverySelection(entryId: String?) {

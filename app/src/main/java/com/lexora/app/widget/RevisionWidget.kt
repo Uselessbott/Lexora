@@ -45,9 +45,8 @@ class RevisionWidget : GlanceAppWidget() {
         repo.ensureRevisionSelection()
         val entry = repo.getRevisionEntry()
         val collectionName = entry?.let { repo.getCollectionName(it.collectionId) } ?: ""
-        val prefs = app.preferences.flow.first()
+        val schedulePrefs = app.preferences.flow.first().revision
         val revealed = app.preferences.revisionRevealed.first()
-        val frequencyLabel = formatFrequency(prefs.revision)
 
         provideContent {
             GlanceTheme {
@@ -57,7 +56,7 @@ class RevisionWidget : GlanceAppWidget() {
                     meaning = entry?.meaning,
                     collectionName = collectionName,
                     revealed = revealed,
-                    frequencyLabel = frequencyLabel
+                    nextRefreshLabel = formatNextRefresh(schedulePrefs)
                 )
             }
         }
@@ -71,7 +70,7 @@ private fun RevisionContent(
     meaning: String?,
     collectionName: String,
     revealed: Boolean,
-    frequencyLabel: String
+    nextRefreshLabel: String
 ) {
     val bg = ColorProvider(WidgetColors.DarkBg)
     val surface = ColorProvider(WidgetColors.DarkSurface)
@@ -94,7 +93,7 @@ private fun RevisionContent(
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
             Text(
-                text = frequencyLabel,
+                text = nextRefreshLabel,
                 style = TextStyle(color = secondary, fontSize = 10.sp)
             )
         }

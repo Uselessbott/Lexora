@@ -1,124 +1,213 @@
 package com.lexora.app.widget
 
 import android.content.Context
-import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.lexora.app.data.local.datastore.LexoraPreferences
 import com.lexora.app.data.local.datastore.WidgetSchedulePrefs
-import com.lexora.app.domain.model.UpdateFrequency
-import java.util.Calendar
+import com.lexora.app.domain.scheduling.WidgetSchedule
 import java.util.concurrent.TimeUnit
 
 /**
  * Schedules periodic widget refresh using WorkManager.
  *
- * Note: WorkManager enforces a minimum interval of 15 minutes for periodic work and
- * delivery is inexact (subject to battery optimizations / doze). The UI communicates this
- * limitation honestly. The "preferred starting time" is honored as an initial delay when
- * possible; subsequent runs follow the requested period.
+ * WorkManager periodic work is inexact and enforces a minimum interval of 15 minutes
+ * (Android/OEM battery optimizations may delay it further). The persisted
+ * [WidgetSchedulePrefs.nextRefreshAt] timestamp is the intended time; it is used for the
+ * countdown and is never recomputed from the frequency on a mere redraw.
+ *
+ * Unique work names are separate for Discovery and Revision, so changing one schedule
+ * cannot cancel or reschedule the other.
  */
 object WidgetScheduler {
 
     const val WORK_DISCOVERY = "lexora_discovery_refresh"
     const val WORK_REVISION = "lexora_revision_refresh"
-    const val WORK_DISCOVERY_ONCE = "lexora_discovery_refresh_once"
-    const val WORK_REVISION_ONCE = "lexora_revision_refresh_once"
     const val KEY_KIND = "kind"
     const val KIND_DISCOVERY = "discovery"
     const val KIND_REVISION = "revision"
 
-    fun scheduleDiscovery(context: Context, prefs: WidgetSchedulePrefs) {
-        schedule(context, WORK_DISCOVERY, KIND_DISCOVERY, prefs)
+    /**
+     * Apply a user-initiated Discovery schedule change. Always cancels/re-enqueues the
+     * Discovery work and recomputes its next-refresh timestamp.
+     */
+    suspend fun scheduleDiscovery(
+        context: Context,
+        prefsRepo: LexoraPreferences,
+        prefs: WidgetSchedulePrefs
+    ) {
+        applySchedule(
+            context = context,
+            uniqueName = WORK_DISCOVERY,
+            kind = KIND_DISCOVERY,
+            prefsRepo = prefsRepo,
+            prefs = prefs,
+            discovery = true,
+            resetSchedule = true
+        )
     }
 
-    fun scheduleRevision(context: Context, prefs: WidgetSchedulePrefs) {
-        schedule(context, WORK_REVISION, KIND_REVISION, prefs)
+    /** Apply a user-initiated Revision schedule change. */
+    suspend fun scheduleRevision(
+        context: Context,
+        prefsRepo: LexoraPreferences,
+        prefs: WidgetSchedulePrefs
+    ) {
+        applySchedule(
+            context = context,
+            uniqueName = WORK_REVISION,
+            kind = KIND_REVISION,
+            prefsRepo = prefsRepo,
+            prefs = prefs,
+            discovery = false,
+            resetSchedule = true
+        )
     }
 
-    fun refreshDiscoveryNow(context: Context) {
-        enqueueOnce(context, WORK_DISCOVERY_ONCE, KIND_DISCOVERY)
+    /**
+     * Ensure scheduling exists without resetting an already-running schedule.
+     * Used on app start and after reboot so opening the app does not restart the countdown.
+     */
+    suspend fun ensureDiscovery(
+        context: Context,
+        prefsRepo: LexoraPreferences,
+        prefs: WidgetSchedulePrefs
+    ) {
+        applySchedule(
+            context = context,
+            uniqueName = WORK_DISCOVERY,
+            kind = KIND_DISCOVERY,
+            prefsRepo = prefsRepo,
+            prefs = prefs,
+            discovery = true,
+            resetSchedule = false
+        )
     }
 
-    fun refreshRevisionNow(context: Context) {
-        enqueueOnce(context, WORK_REVISION_ONCE, KIND_REVISION)
+    /** Ensure scheduling exists without resetting an already-running schedule. */
+    suspend fun ensureRevision(
+        context: Context,
+        prefsRepo: LexoraPreferences,
+        prefs: WidgetSchedulePrefs
+    ) {
+        applySchedule(
+            context = context,
+            uniqueName = WORK_REVISION,
+            kind = KIND_REVISION,
+            prefsRepo = prefsRepo,
+            prefs = prefs,
+            discovery = false,
+            resetSchedule = false
+        )
     }
 
-    fun cancelDiscovery(context: Context) {
+    suspend fun cancelDiscovery(context: Context, prefsRepo: LexoraPreferences) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_DISCOVERY)
+        prefsRepo.setDiscoveryNextRefreshAt(0L)
     }
 
-    fun cancelRevision(context: Context) {
+    suspend fun cancelRevision(context: Context, prefsRepo: LexoraPreferences) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_REVISION)
+        prefsRepo.setRevisionNextRefreshAt(0L)
     }
 
-    fun rescheduleAll(context: Context, discovery: WidgetSchedulePrefs, revision: WidgetSchedulePrefs) {
-        if (discovery.enabled) scheduleDiscovery(context, discovery) else cancelDiscovery(context)
-        if (revision.enabled) scheduleRevision(context, revision) else cancelRevision(context)
+    /** App-start / boot reconciliation. Disabled widgets are cancelled, not rescheduled. */
+    suspend fun rescheduleAll(
+        context: Context,
+        prefsRepo: LexoraPreferences,
+        discovery: WidgetSchedulePrefs,
+        revision: WidgetSchedulePrefs
+    ) {
+        if (discovery.enabled) {
+            ensureDiscovery(context, prefsRepo, discovery)
+        } else {
+            cancelDiscovery(context, prefsRepo)
+        }
+        if (revision.enabled) {
+            ensureRevision(context, prefsRepo, revision)
+        } else {
+            cancelRevision(context, prefsRepo)
+        }
     }
 
-    private fun schedule(context: Context, uniqueName: String, kind: String, prefs: WidgetSchedulePrefs) {
+    private suspend fun applySchedule(
+        context: Context,
+        uniqueName: String,
+        kind: String,
+        prefsRepo: LexoraPreferences,
+        prefs: WidgetSchedulePrefs,
+        discovery: Boolean,
+        resetSchedule: Boolean
+    ) {
         if (!prefs.enabled) {
             WorkManager.getInstance(context).cancelUniqueWork(uniqueName)
+            persistNextRefresh(prefsRepo, discovery, prefs.nextRefreshAt, 0L)
             return
         }
-        val hours = resolveHours(prefs).coerceAtLeast(1L)
-        // WorkManager minimum for periodic is 15 minutes. For sub-15-min requests we clamp.
-        val periodMinutes = (hours * 60).coerceAtLeast(15)
 
-        val initialDelayMinutes = computeInitialDelayMinutes(prefs.startHour, prefs.startMinute)
+        val now = System.currentTimeMillis()
+        val intervalMinutes = WidgetSchedule.resolveIntervalMinutes(
+            frequency = prefs.frequency,
+            customHours = prefs.customHours
+        )
 
-        val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(periodMinutes, TimeUnit.MINUTES)
+        // A user change resets the phase. A mere app/boot start keeps the existing
+        // timestamp so the countdown does not jump back to a full interval. A missing or
+        // stale timestamp (old install, or a value longer than the configured interval)
+        // is recomputed and the WorkManager request is replaced so old timing cannot win.
+        val keepStoredTimestamp = !resetSchedule && WidgetSchedule.isStoredNextRefreshValid(
+            nextRefreshAt = prefs.nextRefreshAt,
+            nowMillis = now,
+            intervalMinutes = intervalMinutes
+        )
+        val nextRefreshAt = if (keepStoredTimestamp) {
+            prefs.nextRefreshAt
+        } else {
+            WidgetSchedule.computeNextRefreshAt(
+                nowMillis = now,
+                startHour = prefs.startHour,
+                startMinute = prefs.startMinute,
+                intervalMinutes = intervalMinutes
+            )
+        }
+        persistNextRefresh(prefsRepo, discovery, prefs.nextRefreshAt, nextRefreshAt)
+
+        val initialDelayMinutes = ((nextRefreshAt - now).coerceAtLeast(0L) + 59_999L) / 60_000L
+        val existingPolicy = if (keepStoredTimestamp) {
+            ExistingPeriodicWorkPolicy.KEEP
+        } else {
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+        }
+
+        val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(
+            intervalMinutes,
+            TimeUnit.MINUTES
+        )
             .setInitialDelay(initialDelayMinutes, TimeUnit.MINUTES)
             .setInputData(workDataOf(KEY_KIND to kind))
-            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(false).build())
             .addTag(uniqueName)
             .build()
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             uniqueName,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            existingPolicy,
             request
         )
     }
 
-    private fun enqueueOnce(context: Context, uniqueName: String, kind: String) {
-        val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
-            .setInputData(workDataOf(KEY_KIND to kind))
-            .addTag(uniqueName)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            uniqueName,
-            ExistingWorkPolicy.REPLACE,
-            request
-        )
-    }
-
-    fun resolveHours(prefs: WidgetSchedulePrefs): Long {
-        return when (prefs.frequency) {
-            UpdateFrequency.CUSTOM -> prefs.customHours.toLong().coerceIn(1L, 168L)
-            else -> prefs.frequency.hours ?: 24L
+    private suspend fun persistNextRefresh(
+        prefsRepo: LexoraPreferences,
+        discovery: Boolean,
+        current: Long,
+        next: Long
+    ) {
+        if (current == next) return
+        if (discovery) {
+            prefsRepo.setDiscoveryNextRefreshAt(next)
+        } else {
+            prefsRepo.setRevisionNextRefreshAt(next)
         }
-    }
-
-    /**
-     * Compute delay until the next occurrence of startHour:startMinute.
-     */
-    private fun computeInitialDelayMinutes(startHour: Int, startMinute: Int): Long {
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, startHour.coerceIn(0, 23))
-            set(Calendar.MINUTE, startMinute.coerceIn(0, 59))
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        if (!target.after(now)) {
-            target.add(Calendar.DAY_OF_YEAR, 1)
-        }
-        val diffMs = target.timeInMillis - now.timeInMillis
-        return (diffMs / (60_000L)).coerceAtLeast(0L)
     }
 }
