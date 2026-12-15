@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.glance.appwidget.updateAll
 import com.lexora.app.LexoraApplication
 import com.lexora.app.domain.model.ReviewQuality
 import com.lexora.app.domain.model.VocabEntry
@@ -45,6 +46,8 @@ import com.lexora.app.ui.components.SecondaryButton
 import com.lexora.app.ui.components.SectionLabel
 import com.lexora.app.ui.components.WordDisplay
 import com.lexora.app.ui.theme.LexoraTheme
+import com.lexora.app.widget.DiscoveryWidget
+import com.lexora.app.widget.RevisionWidget
 import kotlinx.coroutines.launch
 
 @Composable
@@ -105,8 +108,8 @@ fun HomeScreen(app: LexoraApplication) {
             LexoraCard(modifier = Modifier.fillMaxWidth()) {
                 if (discoveryEntry == null) {
                     EmptyState(
-                        title = "No new words",
-                        body = "Import a collection to begin your discovery. Each word will appear here in the order you provided.",
+                        title = "No unlearned words",
+                        body = "Mark a word as unlearned in your library to discover it again.",
                         actionLabel = null,
                         onAction = null
                     )
@@ -142,6 +145,8 @@ fun HomeScreen(app: LexoraApplication) {
                                 val next = repo.getDiscoveryEntry()
                                 discoveryEntry = next
                                 discoveryCollectionName = next?.let { repo.getCollectionName(it.collectionId) } ?: ""
+                                DiscoveryWidget().updateAll(app)
+                                RevisionWidget().updateAll(app)
                             }
                         })
                     }
@@ -159,7 +164,7 @@ fun HomeScreen(app: LexoraApplication) {
                 if (revisionEntry == null) {
                     EmptyState(
                         title = "Nothing to revise yet",
-                        body = "Words you discover will return here at the right moment. Mark a word as learned to begin.",
+                        body = "Mark a word as learned in your library to begin revising it.",
                         actionLabel = null,
                         onAction = null
                     )

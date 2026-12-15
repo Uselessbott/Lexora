@@ -107,7 +107,7 @@ private fun RevisionContent(
             )
             Spacer(modifier = GlanceModifier.height(6.dp))
             Text(
-                text = "Discover words first. They will return here for revision.",
+                text = "Mark a word as learned to see it here for revision.",
                 style = TextStyle(color = secondary, fontSize = 12.sp)
             )
         } else {

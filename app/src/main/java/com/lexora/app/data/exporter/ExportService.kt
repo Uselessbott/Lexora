@@ -58,6 +58,7 @@ object ExportService {
                 o.put("actual", e.actual)
                 o.put("transcription", e.transcription)
                 o.put("meaning", e.meaning)
+                o.put("is_learned", e.isLearned)
                 o.put("status", e.status.name)
                 o.put("review_count", e.reviewCount)
                 o.put("last_reviewed_at", e.lastReviewedAt)

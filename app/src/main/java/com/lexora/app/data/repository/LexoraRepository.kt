@@ -333,70 +333,45 @@ class LexoraRepository(
         val selectedId = prefsSnap.discovery.selectedEntryId
         if (selectedId != null) {
             val existing = entryDao.getById(selectedId)?.toDomain()
-            if (existing != null && existing.status == LearningStatus.NEW) return existing
+            if (existing != null && !existing.isLearned) return existing
         }
-        // Pick next NEW entry in source order
-        val next = entryDao.getFirstNew()?.toDomain()
+        val next = entryDao.getFirstUnlearned()?.toDomain()
         prefs.setDiscoverySelection(next?.id)
         return next
     }
 
     suspend fun advanceDiscovery(): VocabEntry? {
         val current = getDiscoveryEntry()
-        // Mark current as LEARNING if it was NEW (discovered) so it enters revision.
-        if (current != null && current.status == LearningStatus.NEW) {
-            val updated = current.copy(
-                status = LearningStatus.LEARNING,
-                nextReviewAt = System.currentTimeMillis(), // due now so it enters revision
-                updatedAt = System.currentTimeMillis()
-            )
-            entryDao.update(updated.toEntity())
-        }
-        // pick next NEW different from current
-        val next = entryDao.getFirstNew()?.toDomain()
-        prefs.setDiscoverySelection(next?.id)
-        return next
+        return selectNextUnlearned(current)
     }
 
     /**
-     * Move selection to another NEW entry without changing the current entry's learning state.
+     * Move selection to another unlearned entry without changing its learning state.
      * Used for "Skip for now" (manual). If there is no alternative, keeps current selection.
      */
     suspend fun skipDiscovery(): VocabEntry? {
         val current = getDiscoveryEntry()
-        val newEntries = entryDao.observeNew().first().map { it.toDomain() }
-        if (newEntries.isEmpty()) {
-            prefs.setDiscoverySelection(null)
-            return null
-        }
-        val alternative = if (current == null) {
-            newEntries.first()
-        } else {
-            val idx = newEntries.indexOfFirst { it.id == current.id }
-            when {
-                newEntries.size == 1 -> current
-                idx == -1 -> newEntries.first()
-                idx + 1 < newEntries.size -> newEntries[idx + 1]
-                else -> newEntries.first() // wrap around
-            }
-        }
-        prefs.setDiscoverySelection(alternative.id)
-        return alternative
+        return selectNextUnlearned(current)
     }
 
     suspend fun markDiscovered(entryId: String) {
+        setEntryLearned(entryId, true)
+    }
+
+    suspend fun setEntryLearned(entryId: String, isLearned: Boolean) {
         val entry = entryDao.getById(entryId)?.toDomain() ?: return
-        if (entry.status == LearningStatus.NEW) {
+        if (entry.isLearned != isLearned) {
+            val now = System.currentTimeMillis()
             val updated = entry.copy(
-                status = LearningStatus.LEARNING,
-                nextReviewAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
+                isLearned = isLearned,
+                status = if (isLearned && entry.status == LearningStatus.NEW) LearningStatus.LEARNING else entry.status,
+                nextReviewAt = if (isLearned && entry.status == LearningStatus.NEW) now else entry.nextReviewAt,
+                updatedAt = now
             )
             entryDao.update(updated.toEntity())
         }
-        // Advance selection to next new
-        val next = entryDao.getFirstNew()?.toDomain()
-        prefs.setDiscoverySelection(next?.id)
+        ensureDiscoverySelection()
+        ensureRevisionSelection()
     }
 
     // ---- Revision ----
@@ -406,7 +381,7 @@ class LexoraRepository(
         val selectedId = prefsSnap.revision.selectedEntryId
         if (selectedId != null) {
             val existing = entryDao.getById(selectedId)?.toDomain()
-            if (existing != null && existing.status != LearningStatus.NEW) return existing
+            if (existing != null && existing.isLearned) return existing
         }
         return pickNextRevision(null)
     }
@@ -419,8 +394,8 @@ class LexoraRepository(
             prefs.setRevisionSelection(candidate.id)
             return candidate
         }
-        // Fallback: any learning/learned entry (not due yet) so the widget is not empty
-        val all = entryDao.observeLearnedOrLearning().first().map { it.toDomain() }
+        // Fallback: any marked learned entry (not due yet) so the widget is not empty
+        val all = entryDao.observeMarkedLearned().first().map { it.toDomain() }
         val fallback = all.firstOrNull { it.id != excludeId } ?: all.firstOrNull()
         prefs.setRevisionSelection(fallback?.id)
         return fallback
@@ -460,7 +435,7 @@ class LexoraRepository(
         val learningC = entryDao.observeCountByStatus(LearningStatus.LEARNING.name)
         val learnedC = entryDao.observeCountByStatus(LearningStatus.LEARNED.name)
         // Compute due from observed entries so it updates when entries change (not tied to a fixed "now").
-        val dueC = entryDao.observeLearnedOrLearning().map { list ->
+        val dueC = entryDao.observeMarkedLearned().map { list ->
             val now = System.currentTimeMillis()
             list.count { it.nextReviewAt != null && it.nextReviewAt <= now }
         }
@@ -501,9 +476,9 @@ class LexoraRepository(
         val selectedId = p.discovery.selectedEntryId
         if (selectedId != null) {
             val existing = entryDao.getById(selectedId)?.toDomain()
-            if (existing != null && existing.status == LearningStatus.NEW) return
+            if (existing != null && !existing.isLearned) return
         }
-        val next = entryDao.getFirstNew()?.toDomain()
+        val next = entryDao.getFirstUnlearned()?.toDomain()
         prefs.setDiscoverySelection(next?.id)
     }
 
@@ -512,7 +487,7 @@ class LexoraRepository(
         val selectedId = p.revision.selectedEntryId
         if (selectedId != null) {
             val existing = entryDao.getById(selectedId)?.toDomain()
-            if (existing != null && existing.status != LearningStatus.NEW) return
+            if (existing != null && existing.isLearned) return
         }
         pickNextRevision(null)
     }
@@ -522,13 +497,27 @@ class LexoraRepository(
         val discovery = p.discovery.selectedEntryId
         if (discovery != null) {
             val e = entryDao.getById(discovery)?.toDomain()
-            if (e == null || e.status != LearningStatus.NEW) ensureDiscoverySelection()
+            if (e == null || e.isLearned) ensureDiscoverySelection()
         }
         val revision = p.revision.selectedEntryId
         if (revision != null) {
             val e = entryDao.getById(revision)?.toDomain()
-            if (e == null || e.status == LearningStatus.NEW) ensureRevisionSelection()
+            if (e == null || !e.isLearned) ensureRevisionSelection()
         }
+    }
+
+    private suspend fun selectNextUnlearned(current: VocabEntry?): VocabEntry? {
+        val unlearned = entryDao.observeUnlearned().first().map { it.toDomain() }
+        val next = when {
+            unlearned.isEmpty() -> null
+            current == null -> unlearned.first()
+            else -> {
+                val index = unlearned.indexOfFirst { it.id == current.id }
+                unlearned[(index + 1) % unlearned.size]
+            }
+        }
+        prefs.setDiscoverySelection(next?.id)
+        return next
     }
 }
 

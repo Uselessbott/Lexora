@@ -64,10 +64,19 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE status = 'NEW' ORDER BY collectionId ASC, position ASC")
     fun observeNew(): Flow<List<VocabEntryEntity>>
 
-    @Query("SELECT * FROM entries WHERE status != 'NEW' AND nextReviewAt IS NOT NULL AND nextReviewAt <= :now ORDER BY nextReviewAt ASC, reviewCount ASC, position ASC")
+    @Query("SELECT * FROM entries WHERE isLearned = 0 ORDER BY collectionId ASC, position ASC LIMIT 1")
+    suspend fun getFirstUnlearned(): VocabEntryEntity?
+
+    @Query("SELECT * FROM entries WHERE isLearned = 0 ORDER BY collectionId ASC, position ASC")
+    fun observeUnlearned(): Flow<List<VocabEntryEntity>>
+
+    @Query("SELECT * FROM entries WHERE isLearned = 1 ORDER BY collectionId ASC, position ASC")
+    fun observeMarkedLearned(): Flow<List<VocabEntryEntity>>
+
+    @Query("SELECT * FROM entries WHERE isLearned = 1 AND status != 'NEW' AND nextReviewAt IS NOT NULL AND nextReviewAt <= :now ORDER BY nextReviewAt ASC, reviewCount ASC, position ASC")
     suspend fun getDueForReview(now: Long): List<VocabEntryEntity>
 
-    @Query("SELECT * FROM entries WHERE status != 'NEW' AND nextReviewAt IS NOT NULL AND nextReviewAt <= :now ORDER BY nextReviewAt ASC, reviewCount ASC, position ASC")
+    @Query("SELECT * FROM entries WHERE isLearned = 1 AND status != 'NEW' AND nextReviewAt IS NOT NULL AND nextReviewAt <= :now ORDER BY nextReviewAt ASC, reviewCount ASC, position ASC")
     fun observeDueForReview(now: Long): Flow<List<VocabEntryEntity>>
 
     @Query("SELECT * FROM entries WHERE status != 'NEW' ORDER BY nextReviewAt ASC")

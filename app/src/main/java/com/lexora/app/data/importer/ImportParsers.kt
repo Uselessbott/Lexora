@@ -87,7 +87,9 @@ object ImportParsers {
             if (!seenIds.add(id)) { warnings.add("Row ${i + 1}: duplicate entry id skipped."); continue }
             val dupKey = "${actual.lowercase()}||${meaning.lowercase()}"
             if (!seenKeys.add(dupKey)) { warnings.add("Row ${i + 1}: duplicate entry skipped."); continue }
-            val status = runCatching { LearningStatus.valueOf(e.optString("status", "NEW")) }.getOrDefault(LearningStatus.NEW)
+            val isLearned = e.optBoolean("is_learned", e.optBoolean("isLearned", false))
+            val parsedStatus = runCatching { LearningStatus.valueOf(e.optString("status", "NEW")) }.getOrDefault(LearningStatus.NEW)
+            val status = if (isLearned && parsedStatus == LearningStatus.NEW) LearningStatus.LEARNING else parsedStatus
             val lastQuality = e.optString("last_quality", e.optString("lastQuality", "")).takeIf { it.isNotBlank() }
                 ?.let { runCatching { ReviewQuality.valueOf(it) }.getOrNull() }
             entries.add(
@@ -98,6 +100,7 @@ object ImportParsers {
                     actual = actual,
                     transcription = transcription,
                     meaning = meaning,
+                    isLearned = isLearned,
                     status = status,
                     reviewCount = e.optInt("review_count", e.optInt("reviewCount", 0)).coerceAtLeast(0),
                     lastReviewedAt = e.optLongOrNull("last_reviewed_at") ?: e.optLongOrNull("lastReviewedAt"),

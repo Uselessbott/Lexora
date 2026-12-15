@@ -1,5 +1,6 @@
 package com.lexora.app.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -43,6 +44,8 @@ data class VocabEntryEntity(
     val actual: String,
     val transcription: String,
     val meaning: String,
+    @ColumnInfo(defaultValue = "0")
+    val isLearned: Boolean = false,
     val status: String,
     val reviewCount: Int,
     val lastReviewedAt: Long?,
@@ -98,6 +101,7 @@ fun VocabEntryEntity.toDomain() = VocabEntry(
     actual = actual,
     transcription = transcription,
     meaning = meaning,
+    isLearned = isLearned,
     status = runCatching { LearningStatus.valueOf(status) }.getOrDefault(LearningStatus.NEW),
     reviewCount = reviewCount,
     lastReviewedAt = lastReviewedAt,
@@ -116,6 +120,7 @@ fun VocabEntry.toEntity() = VocabEntryEntity(
     actual = actual,
     transcription = transcription,
     meaning = meaning,
+    isLearned = isLearned,
     status = status.name,
     reviewCount = reviewCount,
     lastReviewedAt = lastReviewedAt,

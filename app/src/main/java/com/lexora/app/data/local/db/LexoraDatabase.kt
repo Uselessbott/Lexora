@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [CollectionEntity::class, VocabEntryEntity::class, ReviewRecordEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class LexoraDatabase : RoomDatabase() {
@@ -22,17 +22,17 @@ abstract class LexoraDatabase : RoomDatabase() {
         private var INSTANCE: LexoraDatabase? = null
 
         /**
-         * Versioned migrations. v1 is the initial schema.
-         * Add future migrations here; never use destructive fallback.
+         * Versioned migrations. Never use destructive fallback.
          */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // No-op placeholder for future schema changes. Keep data intact.
+                db.execSQL("ALTER TABLE entries ADD COLUMN isLearned INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE entries SET isLearned = 1 WHERE status != 'NEW'")
             }
         }
 
         private val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            // MIGRATION_1_2 intentionally not registered until version is bumped.
+            MIGRATION_1_2
         )
 
         fun getInstance(context: Context): LexoraDatabase {

@@ -62,6 +62,7 @@ data class VocabEntry(
     val actual: String,
     val transcription: String,
     val meaning: String,
+    val isLearned: Boolean = false,
     val status: LearningStatus = LearningStatus.NEW,
     val reviewCount: Int = 0,
     val lastReviewedAt: Long? = null,

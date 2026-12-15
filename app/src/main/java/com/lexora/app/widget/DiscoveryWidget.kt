@@ -100,12 +100,12 @@ private fun DiscoveryContent(
 
         if (!hasEntry) {
             Text(
-                text = "No new words",
+                text = "No unlearned words",
                 style = TextStyle(color = primary, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             )
             Spacer(modifier = GlanceModifier.height(6.dp))
             Text(
-                text = "Import a collection to begin.",
+                text = "Mark a word as unlearned in your library to see it here.",
                 style = TextStyle(color = secondary, fontSize = 12.sp)
             )
         } else {

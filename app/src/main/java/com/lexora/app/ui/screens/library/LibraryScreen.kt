@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -73,6 +74,9 @@ import com.lexora.app.ui.components.SecondaryButton
 import com.lexora.app.ui.components.SectionLabel
 import com.lexora.app.ui.components.Tag
 import com.lexora.app.ui.theme.LexoraTheme
+import com.lexora.app.widget.DiscoveryWidget
+import com.lexora.app.widget.RevisionWidget
+import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.launch
 
 private enum class StatusFilter(val label: String) { ALL("All"), NEW("New"), LEARNING("Learning"), LEARNED("Learned") }
@@ -157,7 +161,7 @@ fun LibraryScreen(app: LexoraApplication) {
                     StatusFilter.ALL -> true
                     StatusFilter.NEW -> it.status == LearningStatus.NEW
                     StatusFilter.LEARNING -> it.status == LearningStatus.LEARNING
-                    StatusFilter.LEARNED -> it.status == LearningStatus.LEARNED
+                    StatusFilter.LEARNED -> it.isLearned
                 }
             }
             .filter {
@@ -290,6 +294,13 @@ fun LibraryScreen(app: LexoraApplication) {
                     EntryRow(
                         entry = entry,
                         collectionName = collectionNameById[entry.collectionId] ?: "",
+                        onLearnedChange = { isLearned ->
+                            scope.launch {
+                                repo.setEntryLearned(entry.id, isLearned)
+                                DiscoveryWidget().updateAll(context)
+                                RevisionWidget().updateAll(context)
+                            }
+                        },
                         onEdit = { editEntry = entry },
                         onDelete = { deleteEntry = entry }
                     )
@@ -512,6 +523,7 @@ private fun FilterChipLabel(label: String, selected: Boolean, small: Boolean = f
 private fun EntryRow(
     entry: VocabEntry,
     collectionName: String,
+    onLearnedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -547,6 +559,19 @@ private fun EntryRow(
                 append("  ·  #")
                 append(entry.position)
             })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = entry.isLearned,
+                    onCheckedChange = onLearnedChange,
+                    modifier = Modifier.size(40.dp)
+                )
+                Text(
+                    text = "Learned",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary,
+                    modifier = Modifier.clickable { onLearnedChange(!entry.isLearned) }
+                )
+            }
         }
         Box {
             IconButton(onClick = { menuOpen = true }) {
