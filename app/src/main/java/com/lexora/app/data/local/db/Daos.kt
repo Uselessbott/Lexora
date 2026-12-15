@@ -58,17 +58,8 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :id LIMIT 1")
     fun observeById(id: String): Flow<VocabEntryEntity?>
 
-    @Query("SELECT * FROM entries WHERE status = 'NEW' ORDER BY collectionId ASC, position ASC LIMIT 1")
-    suspend fun getFirstNew(): VocabEntryEntity?
-
-    @Query("SELECT * FROM entries WHERE status = 'NEW' ORDER BY collectionId ASC, position ASC")
-    fun observeNew(): Flow<List<VocabEntryEntity>>
-
-    @Query("SELECT * FROM entries WHERE isLearned = 0 ORDER BY collectionId ASC, position ASC LIMIT 1")
-    suspend fun getFirstUnlearned(): VocabEntryEntity?
-
-    @Query("SELECT * FROM entries WHERE isLearned = 0 ORDER BY collectionId ASC, position ASC")
-    fun observeUnlearned(): Flow<List<VocabEntryEntity>>
+    @Query("SELECT * FROM entries WHERE isLearned = 0 ORDER BY collectionId ASC, position ASC LIMIT 5")
+    fun observeDiscoveryBatch(): Flow<List<VocabEntryEntity>>
 
     @Query("SELECT * FROM entries WHERE isLearned = 1 ORDER BY collectionId ASC, position ASC")
     fun observeMarkedLearned(): Flow<List<VocabEntryEntity>>

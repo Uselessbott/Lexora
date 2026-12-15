@@ -330,12 +330,9 @@ class LexoraRepository(
 
     suspend fun getDiscoveryEntry(): VocabEntry? {
         val prefsSnap = prefs.flow.first()
-        val selectedId = prefsSnap.discovery.selectedEntryId
-        if (selectedId != null) {
-            val existing = entryDao.getById(selectedId)?.toDomain()
-            if (existing != null && !existing.isLearned) return existing
-        }
-        val next = entryDao.getFirstUnlearned()?.toDomain()
+        val batch = entryDao.observeDiscoveryBatch().first().map { it.toDomain() }
+        val next = batch.firstOrNull { it.id == prefsSnap.discovery.selectedEntryId }
+            ?: batch.firstOrNull()
         prefs.setDiscoverySelection(next?.id)
         return next
     }
@@ -473,12 +470,9 @@ class LexoraRepository(
 
     suspend fun ensureDiscoverySelection() {
         val p = prefs.flow.first()
-        val selectedId = p.discovery.selectedEntryId
-        if (selectedId != null) {
-            val existing = entryDao.getById(selectedId)?.toDomain()
-            if (existing != null && !existing.isLearned) return
-        }
-        val next = entryDao.getFirstUnlearned()?.toDomain()
+        val batch = entryDao.observeDiscoveryBatch().first().map { it.toDomain() }
+        val next = batch.firstOrNull { it.id == p.discovery.selectedEntryId }
+            ?: batch.firstOrNull()
         prefs.setDiscoverySelection(next?.id)
     }
 
@@ -507,13 +501,13 @@ class LexoraRepository(
     }
 
     private suspend fun selectNextUnlearned(current: VocabEntry?): VocabEntry? {
-        val unlearned = entryDao.observeUnlearned().first().map { it.toDomain() }
+        val batch = entryDao.observeDiscoveryBatch().first().map { it.toDomain() }
         val next = when {
-            unlearned.isEmpty() -> null
-            current == null -> unlearned.first()
+            batch.isEmpty() -> null
+            current == null -> batch.first()
             else -> {
-                val index = unlearned.indexOfFirst { it.id == current.id }
-                unlearned[(index + 1) % unlearned.size]
+                val index = batch.indexOfFirst { it.id == current.id }
+                batch[(index + 1) % batch.size]
             }
         }
         prefs.setDiscoverySelection(next?.id)
